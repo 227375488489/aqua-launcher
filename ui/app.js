@@ -509,7 +509,8 @@ function applyAppearance(s) {
   root.dataset.density = s.uiDensity || "normal";
   root.dataset.font = s.uiFont === "system" ? "system" : "manrope";
   root.dataset.side = s.uiSidebar === "right" ? "right" : "left";
-  root.dataset.rail = ["icons", "auto"].includes(s.uiSidebarMode) ? s.uiSidebarMode : "full";
+  const railMode = ["icons", "auto"].includes(s.uiSidebarMode) ? s.uiSidebarMode : "full";
+  root.dataset.rail = railMode === "auto" && window.innerWidth > 900 ? "full" : railMode;
   root.dataset.motion = s.uiMotion === false ? "off" : "on";
   root.dataset.bg = s.uiBackground || "ocean";
   root.style.setProperty("--bg-custom", s.uiBgCustom || "#071420");
@@ -3975,7 +3976,9 @@ function setSegmented(selector, attr, value) {
   $$(`${selector} [${attr}]`).forEach((el) => el.classList.toggle("is-on", el.getAttribute(attr) === value));
 }
 function setSwitch(selector, on) {
-  $(selector)?.classList.toggle("is-on", Boolean(on));
+  const el = $(selector);
+  el?.classList.toggle("is-on", Boolean(on));
+  el?.setAttribute("aria-checked", String(Boolean(on)));
 }
 function paintRange(el) {
   if (!el) return;
@@ -4578,6 +4581,7 @@ function bindSwitch(selector, field, after) {
   el.addEventListener("click", () => {
     const on = !el.classList.contains("is-on");
     el.classList.toggle("is-on", on);
+    el.setAttribute("aria-checked", String(on));
     S.settings[field] = on;
     markDirty();
     after?.(on);
@@ -5265,6 +5269,7 @@ function bindStatic() {
     if (S.settings.uiTheme === "system") applyAppearance(S.settings);
   });
   window.addEventListener("resize", () => {
+    if (S.settings.uiSidebarMode === "auto") applyAppearance(S.settings);
     if (!$("#version-menu").hidden) fitVersionMenu();
   });
 }

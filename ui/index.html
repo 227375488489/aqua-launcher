@@ -414,7 +414,7 @@
                   <h2 data-i18n="set.appearance">Внешний вид</h2>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.language">Язык</b><span class="hint" data-i18n="set.languageSub">Интерфейс и форматы дат</span></div>
-                    <div class="field-control"><label class="select-inline wide"><select id="language-select"></select><svg class="ico"><use href="#i-chevron"></use></svg></label></div>
+                    <div class="field-control"><label class="select-inline wide"><select id="language-select" aria-label="Язык"></select><svg class="ico"><use href="#i-chevron"></use></svg></label></div>
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.theme">Тема</b><span class="hint" data-i18n="set.themeSub">Тёмная или светлая основа</span></div>
@@ -465,7 +465,7 @@
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.scale">Масштаб</b><span class="hint" id="scale-value">100%</span></div>
-                    <div class="field-control"><input class="range" id="scale-range" type="range" min="85" max="115" step="5" value="100"></div>
+                    <div class="field-control"><input class="range" id="scale-range" aria-label="Масштаб" type="range" min="85" max="115" step="5" value="100"></div>
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.themes">Готовые темы</b><span class="hint" data-i18n="set.themesSub">Меняют фон и акцент одним кликом</span></div>
@@ -503,19 +503,19 @@
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.blur">Размытие обоев</b><span class="hint" id="wall-blur-value">18</span></div>
-                    <div class="field-control"><input class="range" id="wall-blur" type="range" min="0" max="40" step="2" value="18"></div>
+                    <div class="field-control"><input class="range" id="wall-blur" aria-label="Размытие обоев" type="range" min="0" max="40" step="2" value="18"></div>
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.dim">Затемнение</b><span class="hint" id="wall-dim-value">45%</span></div>
-                    <div class="field-control"><input class="range" id="wall-dim" type="range" min="0" max="90" step="5" value="45"></div>
+                    <div class="field-control"><input class="range" id="wall-dim" aria-label="Затемнение" type="range" min="0" max="90" step="5" value="45"></div>
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.glass">Стекло</b><span class="hint" id="glass-value">62%</span></div>
-                    <div class="field-control"><input class="range" id="glass-range" type="range" min="0" max="100" step="2" value="62"></div>
+                    <div class="field-control"><input class="range" id="glass-range" aria-label="Стекло" type="range" min="0" max="100" step="2" value="62"></div>
                   </div>
                   <div class="field">
                     <div class="field-label"><b data-i18n="set.motion">Анимации</b><span class="hint" data-i18n="set.motionSub">Плавные переходы интерфейса</span></div>
-                    <div class="field-control"><button class="switch is-on" id="motion-switch" role="switch"><i></i></button></div>
+                    <div class="field-control"><button class="switch is-on" id="motion-switch" role="switch" aria-label="Анимации" aria-checked="true"><i></i></button></div>
                   </div>
                 </div>
               </div>
