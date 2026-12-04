@@ -5090,6 +5090,7 @@ function appendLog(text, kind = "") {
     span.className = `ln ${level}`;
     span.textContent = line;
     body.append(span);
+    while (body.children.length > 300) body.firstElementChild?.remove();
     body.scrollTop = body.scrollHeight;
   }
 }
@@ -5126,7 +5127,7 @@ async function bindBackend() {
     if (p.pid) S.sessions = S.sessions.filter((s) => s.pid !== p.pid);
     else S.sessions = [];
     S.running = S.sessions[0]?.version || null;
-    appendLog(`Exited ${p.version ?? ""} (${p.code ?? 0})`, "ok");
+    appendLog(`Exited ${p.version ?? ""} (${p.code ?? 0})`, Number(p.code ?? 0) === 0 ? "ok" : "err");
     syncPlay();
     refreshBoot();
   });

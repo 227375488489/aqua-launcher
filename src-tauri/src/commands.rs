@@ -417,6 +417,16 @@ fn readonly_dir(root: &std::path::Path) -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
+fn exit_log_line(at: i64, version: &str, pid: u32, code: i32, secs: u64) -> String {
+    serde_json::json!({
+        "time": at,
+        "version": version,
+        "pid": pid,
+        "code": code,
+        "seconds": secs,
+    }).to_string()
+}
+
 #[tauri::command]
 pub async fn launch(
     app: AppHandle,
@@ -577,6 +587,7 @@ pub async fn launch(
 
     let app_exit = app.clone();
     let version = id.clone();
+    let exit_log = root.join("logs").join("aqua-exits.jsonl");
     std::thread::spawn(move || {
         let status = child.wait();
         if let Some(handle) = out {
@@ -601,6 +612,14 @@ pub async fn launch(
             .filter(|(v, _)| v == &version)
             .map(|(_, at)| at.elapsed().as_secs())
             .unwrap_or(0);
+        if let Some(parent) = exit_log.parent() {
+            use std::io::Write;
+            if crate::paths::ensure_dir(parent).is_ok() {
+                if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&exit_log) {
+                    let _ = writeln!(file, "{}", exit_log_line(crate::state::now_secs(), &version, pid, code, secs));
+                }
+            }
+        }
         let _ = state.update(|c| c.stats.add_session(&version, secs.max(1)));
         let _ = app_exit.emit(
             "game://exit",
@@ -2893,4 +2912,17 @@ pub fn win_toggle_maximize(window: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub fn win_close(window: tauri::WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn exit_diagnostic_preserves_code_and_session() {
+        let line = super::exit_log_line(1_700_000_000, "1.21.4", 42, -1, 3600);
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["code"], -1);
+        assert_eq!(value["pid"], 42);
+        assert_eq!(value["seconds"], 3600);
+        assert_eq!(value["version"], "1.21.4");
+    }
 }
