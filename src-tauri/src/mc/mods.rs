@@ -8,10 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
+use super::modrinth;
 use crate::net::{self, Job};
-
-const API: &str = "https://api.modrinth.com/v2";
-const UA: &str = "AquaLauncher/3.0.0 (github.com/227375488489/aqua-launcher)";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -141,37 +139,18 @@ pub async fn search(
         _ => "relevance",
     };
     let limit = limit.clamp(1, 100);
-    let mut last_error = None;
-    for attempt in 0..3u64 {
-        let response = client
-            .get(format!("{}/search", API))
-            .header("User-Agent", UA)
-            .query(&[
-                ("query", query.to_string()),
-                ("offset", offset.to_string()),
-                ("limit", limit.to_string()),
-                ("index", index.to_string()),
-                ("facets", facets.clone()),
-            ])
-            .send()
-            .await;
-        match response {
-            Ok(res) if res.status().is_success() => match res.json::<SearchRes>().await {
-                Ok(mut body) => {
-                    for hit in &mut body.hits {
-                        hit.provider = "modrinth".into();
-                        hit.sources = vec!["modrinth".into()];
-                    }
-                    return Ok(body.hits);
-                }
-                Err(err) => last_error = Some(anyhow!("Не удалось прочитать ответ Modrinth: {err}")),
-            },
-            Ok(res) => last_error = Some(anyhow!("Modrinth вернул ошибку {}", res.status())),
-            Err(err) => last_error = Some(anyhow!("Modrinth недоступен: {err}")),
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(350 * (attempt + 1))).await;
+    let mut body: SearchRes = modrinth::get_json(client, "search", &[
+        ("query", query.to_string()),
+        ("offset", offset.to_string()),
+        ("limit", limit.to_string()),
+        ("index", index.to_string()),
+        ("facets", facets),
+    ]).await?;
+    for hit in &mut body.hits {
+        hit.provider = "modrinth".into();
+        hit.sources = vec!["modrinth".into()];
     }
-    Err(last_error.unwrap_or_else(|| anyhow!("Modrinth недоступен")))
+    Ok(body.hits)
 }
 
 async fn versions(
@@ -187,16 +166,7 @@ async fn versions(
     if !loader.is_empty() {
         query.push(("loaders", serde_json::to_string(&[loader])?));
     }
-    let res = client
-        .get(format!("{}/project/{}/version", API, project))
-        .header("User-Agent", UA)
-        .query(&query)
-        .send()
-        .await
-        .context("Modrinth недоступен")?
-        .error_for_status()
-        .context("Modrinth вернул ошибку")?;
-    Ok(res.json().await.context("Не удалось прочитать версии мода")?)
+    modrinth::get_json(client, &format!("project/{project}/version"), &query).await
 }
 
 /// Ставит проект и все обязательные зависимости. `progress(done, bytes)` — прогресс загрузки.
@@ -787,13 +757,9 @@ pub async fn repair(
     };
     let pending: Vec<String> = health(root).missing.into_iter().map(|m| m.need).collect();
     for need in pending {
-        let known = client
-            .get(format!("{}/project/{}", API, need))
-            .header("User-Agent", UA)
-            .send()
+        let known = modrinth::get_json::<serde_json::Value>(client, &format!("project/{need}"), &[])
             .await
-            .map(|r| r.status().is_success())
-            .unwrap_or(false);
+            .is_ok();
         if !known {
             outcome.notes.push(format!("{} — нет в Modrinth, поставьте вручную", need));
             continue;

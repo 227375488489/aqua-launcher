@@ -9,12 +9,9 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 use super::install::{self, Installer};
-use super::{fabric, mods};
+use super::{fabric, modrinth, mods};
 use crate::net::{self, Job};
 use crate::state::{now_secs, Profile, Settings};
-
-const API: &str = "https://api.modrinth.com/v2";
-const UA: &str = "AquaLauncher/3.0.0 (github.com/227375488489/aqua-launcher)";
 
 #[derive(Deserialize)]
 struct PackVersion {
@@ -109,34 +106,17 @@ pub async fn search(
     };
     let limit = limit.clamp(1, 50).to_string();
     let offset = offset.to_string();
-    let response: SearchPage = client
-        .get(format!("{API}/search"))
-        .query(&[
-            ("query", query),
-            ("facets", facets.as_str()),
-            ("limit", limit.as_str()),
-            ("offset", offset.as_str()),
-            ("index", index),
-        ])
-        .header("User-Agent", UA)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    Ok(response)
+    modrinth::get_json(client, "search", &[
+        ("query", query.to_string()),
+        ("facets", facets),
+        ("limit", limit),
+        ("offset", offset),
+        ("index", index.to_string()),
+    ]).await
 }
 
 async fn versions(client: &reqwest::Client, project: &str) -> Result<Vec<PackVersion>> {
-    Ok(client
-        .get(format!("{API}/project/{project}/version"))
-        .header("User-Agent", UA)
-        .send()
-        .await?
-        .error_for_status()
-        .context("Modrinth: сборка не найдена")?
-        .json()
-        .await?)
+    modrinth::get_json(client, &format!("project/{project}/version"), &[]).await
 }
 
 fn slugify(input: &str) -> String {
@@ -281,15 +261,11 @@ pub async fn contents(client: &reqwest::Client, root: &Path, project: &str) -> R
             .collect());
     }
 
-    let payload: Vec<MiniProject> = client
-        .get(format!("{API}/projects"))
-        .query(&[("ids", serde_json::to_string(&ids)?)])
-        .header("User-Agent", UA)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let payload: Vec<MiniProject> = modrinth::get_json(
+        client,
+        "projects",
+        &[("ids", serde_json::to_string(&ids)?)],
+    ).await?;
     let mut by_id = std::collections::HashMap::new();
     for item in payload {
         by_id.insert(item.id.clone(), item);
@@ -495,20 +471,12 @@ pub async fn install(
 
     extract_overrides(&mut archive, &profile_dir)?;
 
-    let icon = async {
-        let response = client
-            .get(format!("{API}/project/{project}"))
-            .header("User-Agent", UA)
-            .send()
-            .await
-            .ok()?;
-        let value: serde_json::Value = response.json().await.ok()?;
-        value
-            .get("icon_url")
-            .and_then(|i| i.as_str())
-            .map(str::to_string)
-    }
-    .await;
+    let icon = modrinth::get_json::<serde_json::Value>(client, &format!("project/{project}"), &[])
+        .await
+        .ok()
+        .and_then(|value| {
+            value.get("icon_url").and_then(|icon| icon.as_str()).map(str::to_string)
+        });
 
     Ok(Profile {
         id: id.clone(),

@@ -8,6 +8,7 @@ pub mod java;
 pub mod launch;
 pub mod manifest;
 pub mod modpack;
+pub mod modrinth;
 pub mod mods;
 pub mod options;
 pub mod project;

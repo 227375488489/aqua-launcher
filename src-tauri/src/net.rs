@@ -43,6 +43,17 @@ pub fn sha1_file(path: &Path) -> Option<String> {
     Some(hex(&Sha1::digest(&data)))
 }
 
+fn cache_valid(job: &Job) -> bool {
+    let Ok(meta) = std::fs::metadata(&job.dest) else { return false };
+    if meta.len() == 0 || job.size.is_some_and(|size| size != meta.len()) {
+        return false;
+    }
+    match &job.sha1 {
+        Some(want) => sha1_file(&job.dest).is_some_and(|got| got.eq_ignore_ascii_case(want)),
+        None => true,
+    }
+}
+
 /// Downloads every job with a bounded number of parallel connections.
 /// `progress(done_jobs, done_bytes)` is called from the worker futures.
 pub async fn run(
@@ -81,11 +92,11 @@ pub async fn run(
 }
 
 async fn fetch(client: &reqwest::Client, job: &Job) -> Result<u64> {
-    if let Ok(meta) = std::fs::metadata(&job.dest) {
-        let len = meta.len();
-        if len > 0 && job.size.map_or(true, |s| s == len) {
-            return Ok(0);
-        }
+    if cache_valid(job) {
+        return Ok(0);
+    }
+    if job.dest.exists() {
+        std::fs::remove_file(&job.dest)?;
     }
     if let Some(parent) = job.dest.parent() {
         std::fs::create_dir_all(parent)?;
@@ -143,4 +154,24 @@ pub async fn download_to(
 ) -> Result<u64> {
     let job = Job::new(url, dest).sha1(sha1);
     fetch(client, &job).await
+}
+
+#[cfg(test)]
+mod tests {
+    use sha1::Digest;
+
+    #[test]
+    fn corrupt_cache_is_rejected_even_when_size_matches() {
+        let dir = std::env::temp_dir().join(format!("aqua-net-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cached.jar");
+        std::fs::write(&path, b"broken").unwrap();
+        let job = super::Job::new("https://example.invalid/file", path.clone())
+            .sha1(Some(super::hex(&sha1::Sha1::digest(b"valid!"))))
+            .size(Some(6));
+        assert!(!super::cache_valid(&job));
+        std::fs::write(&path, b"valid!").unwrap();
+        assert!(super::cache_valid(&job));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

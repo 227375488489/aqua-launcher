@@ -15,6 +15,7 @@ use crate::mc::curse;
 use crate::mc::fabric;
 use crate::mc::forge;
 use crate::mc::modpack;
+use crate::mc::modrinth;
 use crate::mc::options;
 use crate::mc::mods;
 use crate::mc::project;
@@ -2219,22 +2220,14 @@ pub async fn profile_project_ids(
             .collect());
     }
 
-    let ua = concat!("AquaLauncher/", env!("CARGO_PKG_VERSION"));
     let mut found: HashMap<String, String> = HashMap::new();
     for chunk in pending.chunks(24) {
         let hashes: Vec<&str> = chunk.iter().map(|(_, hash)| hash.as_str()).collect();
-        let response = state
-            .http
-            .post("https://api.modrinth.com/v2/version_files")
-            .header("User-Agent", ua)
-            .json(&serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }))
-            .send()
-            .await;
-        let Ok(response) = response else { continue };
-        if !response.status().is_success() {
-            continue;
-        }
-        let Ok(value) = response.json::<serde_json::Value>().await else { continue };
+        let Ok(value) = modrinth::post_json::<serde_json::Value>(
+            &state.http,
+            "version_files",
+            &serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }),
+        ).await else { continue };
         let Some(map) = value.as_object() else { continue };
         for (name, hash) in chunk {
             if let Some(project) = map.get(hash.as_str()).and_then(|v| v["project_id"].as_str()) {
@@ -2395,23 +2388,15 @@ pub async fn profile_icons(
         return Ok(current(&cache, &hashes));
     }
 
-    let ua = concat!("AquaLauncher/", env!("CARGO_PKG_VERSION"));
     let mut project_ids: Vec<String> = Vec::new();
     let mut by_file: HashMap<String, String> = HashMap::new();
     for chunk in pending.chunks(24) {
         let hashes: Vec<&str> = chunk.iter().map(|(_, hash)| hash.as_str()).collect();
-        let response = state
-            .http
-            .post("https://api.modrinth.com/v2/version_files")
-            .header("User-Agent", ua)
-            .json(&serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }))
-            .send()
-            .await;
-        let Ok(response) = response else { continue };
-        if !response.status().is_success() {
-            continue;
-        }
-        let Ok(value) = response.json::<serde_json::Value>().await else { continue };
+        let Ok(value) = modrinth::post_json::<serde_json::Value>(
+            &state.http,
+            "version_files",
+            &serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }),
+        ).await else { continue };
         let Some(map) = value.as_object() else { continue };
         for (name, hash) in chunk {
             let Some(version) = map.get(hash.as_str()) else { continue };
@@ -2428,21 +2413,16 @@ pub async fn profile_icons(
     let mut icons: HashMap<String, String> = HashMap::new();
     if !project_ids.is_empty() {
         let ids = serde_json::to_string(&project_ids).unwrap_or_else(|_| "[]".into());
-        let response = state
-            .http
-            .get("https://api.modrinth.com/v2/projects")
-            .header("User-Agent", ua)
-            .query(&[("ids", ids)])
-            .send()
-            .await;
-        if let Ok(response) = response {
-            if let Ok(list) = response.json::<Vec<serde_json::Value>>().await {
-                for project in list {
-                    if let (Some(id), Some(icon)) =
-                        (project["id"].as_str(), project["icon_url"].as_str())
-                    {
-                        icons.insert(id.to_string(), icon.to_string());
-                    }
+        if let Ok(list) = modrinth::get_json::<Vec<serde_json::Value>>(
+            &state.http,
+            "projects",
+            &[("ids", ids)],
+        ).await {
+            for project in list {
+                if let (Some(id), Some(icon)) =
+                    (project["id"].as_str(), project["icon_url"].as_str())
+                {
+                    icons.insert(id.to_string(), icon.to_string());
                 }
             }
         }
@@ -2462,24 +2442,16 @@ pub async fn profile_icons(
     Ok(current(&cache, &hashes))
 }
 
-const MODRINTH_UA: &str = concat!("AquaLauncher/", env!("CARGO_PKG_VERSION"));
-
 /// Modrinth: какие из хешей ему вообще известны.
 async fn modrinth_known(
     client: &reqwest::Client,
     hashes: &[&str],
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let response = client
-        .post("https://api.modrinth.com/v2/version_files")
-        .header("User-Agent", MODRINTH_UA)
-        .json(&serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }))
-        .send()
-        .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    response.json().await.ok()
+    modrinth::post_json(
+        client,
+        "version_files",
+        &serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }),
+    ).await.ok()
 }
 
 /// Modrinth: версии, совместимые с целевой игрой и загрузчиком (только для известных хешей).
@@ -2489,22 +2461,16 @@ async fn modrinth_update(
     version: &str,
     loader: &str,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let response = client
-        .post("https://api.modrinth.com/v2/version_files/update")
-        .header("User-Agent", MODRINTH_UA)
-        .json(&serde_json::json!({
+    modrinth::post_json(
+        client,
+        "version_files/update",
+        &serde_json::json!({
             "hashes": hashes,
             "algorithm": "sha1",
             "loaders": [loader],
             "game_versions": [version],
-        }))
-        .send()
-        .await
-        .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    response.json().await.ok()
+        }),
+    ).await.ok()
 }
 
 /// Отключает моды, у которых нет сборки под выбранную версию игры.
