@@ -54,17 +54,15 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('Aqua Launcher {0}', github.ref_name) || '' }}
           releaseBody: |
-            Aqua Launcher 0.0.14 Beta - bug fixes from the latest QA pass.
+            Aqua Launcher 0.0.15 Beta - stability, Modrinth access and interface refinements.
 
-            - Auto sidebar now keeps the translucent backdrop effect like the other rail modes
-            - Theme preset tiles are centered and filled; no more empty space inside each tile
-            - Accent swatches no longer touch the HEX field and sit centered on the row
-            - Background row gets a working custom color picker with a HEX field
-            - Wallpaper blur, dim and glass transparency sliders now visibly change the interface
-            - Custom wallpaper images render reliably behind the UI
-            - Sidebar side switch works in auto, icons and full modes
-            - Play button alignment now moves the whole hero copy, not only the controls
-            - Instance cards use equal spacing with stats laid out cleanly
+            - Modrinth mirror is tried first, with automatic official API fallback
+            - Cached downloads are checked by size and SHA-1 before reuse
+            - Game console stays bounded during long sessions; nonzero exits are marked as errors
+            - Process exit diagnostics are saved to logs/aqua-exits.jsonl
+            - Desktop navigation no longer covers page headings and controls
+            - Appearance settings are easier to use at medium window widths
+            - Sliders, switches and language selection have improved accessible names and states
             - 12 languages; Windows, macOS (universal) and Linux builds
           releaseDraft: false
           prerelease: ${{ startsWith(github.ref_name, 'v0.') }}
