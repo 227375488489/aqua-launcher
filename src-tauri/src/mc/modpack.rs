@@ -220,6 +220,18 @@ struct MiniProject {
     server_side: String,
 }
 
+async fn inspection_archive(
+    client: &reqwest::Client,
+    cache: &Path,
+    project: &str,
+    url: &str,
+    sha1: Option<String>,
+) -> Result<PathBuf> {
+    let path = cache.join(format!("inspect-{}.mrpack", slugify(project)));
+    net::download_to(client, url, path.clone(), sha1).await?;
+    Ok(path)
+}
+
 /// Содержимое сборки: список модов из `modrinth.index.json` без установки.
 pub async fn contents(client: &reqwest::Client, root: &Path, project: &str) -> Result<Vec<PackContent>> {
     let list = versions(client, project).await?;
@@ -236,10 +248,14 @@ pub async fn contents(client: &reqwest::Client, root: &Path, project: &str) -> R
 
     let cache = root.join("cache").join("packs");
     std::fs::create_dir_all(&cache)?;
-    let archive_path = cache.join(format!("inspect-{}.mrpack", slugify(project)));
-    if !archive_path.exists() {
-        net::download_to(client, &file.url, archive_path.clone(), file.hashes.sha1.clone()).await?;
-    }
+    let archive_path = inspection_archive(
+        client,
+        &cache,
+        project,
+        &file.url,
+        file.hashes.sha1.clone(),
+    )
+    .await?;
 
     let file_handle = std::fs::File::open(&archive_path)?;
     let mut archive = zip::ZipArchive::new(file_handle)?;
@@ -489,4 +505,42 @@ pub async fn install(
         created_at: now_secs(),
         options: Default::default(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn inspection_replaces_corrupt_cached_archive() {
+        tauri::async_runtime::block_on(async {
+            use sha1::Digest;
+            use std::io::{Read, Write};
+
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/pack.mrpack", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 1024];
+                let _ = stream.read(&mut request);
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nvalid!")
+                    .unwrap();
+            });
+            let cache = std::env::temp_dir().join(format!("aqua-pack-test-{}", std::process::id()));
+            std::fs::create_dir_all(&cache).unwrap();
+            std::fs::write(cache.join("inspect-sample.mrpack"), b"broken").unwrap();
+            let client = reqwest::Client::new();
+            let path = super::inspection_archive(
+                &client,
+                &cache,
+                "sample",
+                &url,
+                Some(crate::net::hex(&sha1::Sha1::digest(b"valid!"))),
+            )
+            .await
+            .unwrap();
+            assert_eq!(std::fs::read(path).unwrap(), b"valid!");
+            server.join().unwrap();
+            std::fs::remove_dir_all(cache).unwrap();
+        });
+    }
 }
