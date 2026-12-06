@@ -176,6 +176,7 @@ pub async fn install(
     project: &str,
     game_version: &str,
     loader: &str,
+    requested_file: Option<&str>,
     workers: usize,
     folder: &str,
     progress: Arc<dyn Fn(usize, u64) + Send + Sync>,
@@ -198,8 +199,20 @@ pub async fn install(
             break;
         }
         let list = versions(client, &id, game_version, loader).await?;
-        let Some(version) = list.into_iter().next() else {
+        // Only the project the user clicked honours the exact file; dependencies
+        // still take whatever build matches the instance.
+        let requested = (id == project).then_some(requested_file).flatten();
+        let version = match requested {
+            Some(want) => list
+                .into_iter()
+                .find(|v| v.files.iter().any(|f| f.filename == want)),
+            None => list.into_iter().next(),
+        };
+        let Some(version) = version else {
             if required {
+                if let Some(want) = requested {
+                    return Err(anyhow!("Файл {} не найден для Minecraft {}", want, game_version));
+                }
                 return Err(anyhow!(
                     "Для версии {} нет сборки под {} — выберите другую версию или загрузчик",
                     game_version,
@@ -290,6 +303,7 @@ pub async fn update_all(
             &item.id,
             game_version,
             loader,
+            None,
             workers,
             "mods",
             progress.clone(),
@@ -764,7 +778,7 @@ pub async fn repair(
             outcome.notes.push(format!("{} — нет в Modrinth, поставьте вручную", need));
             continue;
         }
-        match install(client, root, &need, game_version, loader, workers, "mods", progress.clone()).await {
+        match install(client, root, &need, game_version, loader, None, workers, "mods", progress.clone()).await {
             Ok(done) => {
                 outcome.installed.extend(done.installed);
                 outcome.notes.extend(done.notes);

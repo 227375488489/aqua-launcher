@@ -1,13 +1,27 @@
 use anyhow::{anyhow, Result};
 use serde::de::DeserializeOwned;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const MIRROR: &str = "https://modrinth.black/v2";
 const OFFICIAL: &str = "https://api.modrinth.com/v2";
 const UA: &str = concat!("AquaLauncher/", env!("CARGO_PKG_VERSION"));
 
+/// Once the official API answers, keep it first for the rest of the session.
+/// The mirror stays as the fallback for networks where the official API is blocked.
+static OFFICIAL_OK: AtomicBool = AtomicBool::new(false);
+
 pub fn urls(path: &str) -> [String; 2] {
     let path = path.trim_start_matches('/');
     [format!("{MIRROR}/{path}"), format!("{OFFICIAL}/{path}")]
+}
+
+fn ordered(path: &str) -> [String; 2] {
+    let [mirror, official] = urls(path);
+    if OFFICIAL_OK.load(Ordering::Relaxed) {
+        [official, mirror]
+    } else {
+        [mirror, official]
+    }
 }
 
 pub async fn get_json<T: DeserializeOwned>(
@@ -16,7 +30,8 @@ pub async fn get_json<T: DeserializeOwned>(
     query: &[(&str, String)],
 ) -> Result<T> {
     let mut last = None;
-    for url in urls(path) {
+    for url in ordered(path) {
+        let official = url.starts_with(OFFICIAL);
         let result = client
             .get(url)
             .header("User-Agent", UA)
@@ -26,7 +41,12 @@ pub async fn get_json<T: DeserializeOwned>(
             .and_then(|response| response.error_for_status());
         match result {
             Ok(response) => match response.json::<T>().await {
-                Ok(value) => return Ok(value),
+                Ok(value) => {
+                    if official {
+                        OFFICIAL_OK.store(true, Ordering::Relaxed);
+                    }
+                    return Ok(value);
+                }
                 Err(error) => last = Some(anyhow!("Modrinth: ответ не разобран ({error})")),
             },
             Err(error) => last = Some(anyhow!("Modrinth недоступен: {error}")),
@@ -41,7 +61,8 @@ pub async fn post_json<T: DeserializeOwned>(
     body: &serde_json::Value,
 ) -> Result<T> {
     let mut last = None;
-    for url in urls(path) {
+    for url in ordered(path) {
+        let official = url.starts_with(OFFICIAL);
         let result = client
             .post(url)
             .header("User-Agent", UA)
@@ -51,7 +72,12 @@ pub async fn post_json<T: DeserializeOwned>(
             .and_then(|response| response.error_for_status());
         match result {
             Ok(response) => match response.json::<T>().await {
-                Ok(value) => return Ok(value),
+                Ok(value) => {
+                    if official {
+                        OFFICIAL_OK.store(true, Ordering::Relaxed);
+                    }
+                    return Ok(value);
+                }
                 Err(error) => last = Some(anyhow!("Modrinth: ответ не разобран ({error})")),
             },
             Err(error) => last = Some(anyhow!("Modrinth недоступен: {error}")),

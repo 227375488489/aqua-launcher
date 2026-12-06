@@ -195,6 +195,7 @@ pub async fn mods_install(
     kind: Option<String>,
     provider: Option<String>,
     profile: Option<String>,
+    file: Option<String>,
 ) -> Result<mods::InstallOutcome, String> {
     let cfg = state.snapshot();
     let root = profile
@@ -212,6 +213,9 @@ pub async fn mods_install(
     // Resource packs and shaders have no mod loader. Filtering by a loader
     // makes Modrinth/CurseForge return an empty version list.
     let loader = if folder == "mods" { loader } else { String::new() };
+    if folder == "mods" && (loader.is_empty() || loader == "vanilla") {
+        return Err("Для установки модов нужен Fabric, Forge, NeoForge или Quilt".into());
+    }
     let handle = app.clone();
     let progress = std::sync::Arc::new(move |done: usize, bytes: u64| {
         let _ = handle.emit(
@@ -221,12 +225,28 @@ pub async fn mods_install(
     });
     let outcome = if provider.as_deref() == Some("curseforge") || project.starts_with("cf:") {
         curse::install(
-            &state.http, &root, &project, &version, &loader, workers, folder, progress,
+            &state.http,
+            &root,
+            &project,
+            &version,
+            &loader,
+            file.as_deref(),
+            workers,
+            folder,
+            progress,
         )
         .await
     } else {
         mods::install(
-            &state.http, &root, &project, &version, &loader, workers, folder, progress,
+            &state.http,
+            &root,
+            &project,
+            &version,
+            &loader,
+            file.as_deref(),
+            workers,
+            folder,
+            progress,
         )
         .await
     }

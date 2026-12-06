@@ -363,11 +363,13 @@ pub async fn install(
     project: &str,
     game_version: &str,
     loader: &str,
+    requested_file: Option<&str>,
     workers: usize,
     folder: &str,
     progress: Arc<dyn Fn(usize, u64) + Send + Sync>,
 ) -> Result<InstallOutcome> {
-    let mut queue = VecDeque::from([numeric_id(project)?]);
+    let root_id = numeric_id(project)?;
+    let mut queue = VecDeque::from([root_id]);
     let mut seen = HashSet::new();
     let mut jobs = Vec::new();
     let mut installed = Vec::new();
@@ -383,9 +385,18 @@ pub async fn install(
             notes.push("dependency limit reached".into());
             break;
         }
-        let files = files_for(client, id, Some(game_version), Some(loader), 10).await?;
-        let Some(file) = files.into_iter().find(|f| f.download_url.is_some()) else {
-            if id == numeric_id(project)? {
+        // The exact file comes from the version list, where CurseForge does not
+        // expose the loader; querying by loader could hide the requested file.
+        let exact = (id == root_id).then_some(requested_file).flatten();
+        let files = if exact.is_some() {
+            files_for(client, id, Some(game_version), None, 40).await?
+        } else {
+            files_for(client, id, Some(game_version), Some(loader), 10).await?
+        };
+        let Some(file) = files.into_iter().find(|f| {
+            f.download_url.is_some() && exact.map_or(true, |want| f.file_name == want)
+        }) else {
+            if id == root_id {
                 return Err(anyhow::anyhow!("curse_file_not_found"));
             }
             notes.push(format!("no file for dependency {id}"));

@@ -12,8 +12,8 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const APP_VERSION = "0.0.15-beta";
-const APP_LABEL = "0.0.15 Beta";
+const APP_VERSION = "0.0.16-beta";
+const APP_LABEL = "0.0.16 Beta";
 const NAV_DEFAULT = ["home", "library", "instances", "discover", "accounts"];
 const WIDGET_DEFAULT = ["stats", "achievements", "pc", "latest", "instances", "console"];
 const LINKS = {
@@ -228,9 +228,19 @@ function profileById(id) {
 function activeProfile() {
   return profileById(S.boot?.activeProfile) || null;
 }
+// Version ids mix game and loader versions in different orders:
+// "fabric-loader-0.16.9-1.21.1" (game last) vs "1.21.1-forge-52.0.1" (game first).
+// Neither the first nor the last number is the game version, so match its shape.
 function baseOf(id) {
-  const found = String(id ?? "").match(/\d+\.\d+(?:\.\d+)?/g);
-  return found ? found[found.length - 1] : String(id ?? "");
+  const text = String(id ?? "");
+  const release = text.match(/\b1\.\d+(?:\.\d+)?(?:-(?:pre|rc)\d+)?\b/);
+  if (release) return release[0];
+  const snapshot = text.match(/\b\d{2}w\d{2}[a-z]\b/);
+  if (snapshot) return snapshot[0];
+  const legacy = text.match(/\b[ab]\d+\.\d+(?:\.\d+)?\b/);
+  if (legacy) return legacy[0];
+  const any = text.match(/\d+\.\d+(?:\.\d+)?/g);
+  return any ? any[any.length - 1] : text;
 }
 function loaderOf(id) {
   const v = localOf(id);
@@ -1746,9 +1756,11 @@ async function installProject(hit, profileId = "") {
   if (!hit?.id) return;
   const kind = hit.kind || S.discoverKind;
   if (kind === "modpack") return installModpack(hit);
-  const target = profileId ? profileById(profileId) : null;
+  const target = profileId
+    ? profileById(profileId)
+    : profileById(S.discoverProfile) || activeProfile();
   const version = target ? baseOf(target.versionId) : S.discoverVersion || baseOf(S.selected);
-  if (kind === "mod" && !target && !hasLoaderProfile(version)) {
+  if (kind === "mod" && (!target || !target.loader || target.loader === "vanilla")) {
     planDiscoverVisibility();
     toast(t("errors.needFabric"), "err");
     return;
@@ -1758,10 +1770,10 @@ async function installProject(hit, profileId = "") {
     const outcome = await invoke("mods_install", {
       project: hit.id,
       version,
-      loader: kind === "mod" ? (target?.loader || S.discoverLoader) : "",
+      loader: kind === "mod" ? target.loader : "",
       kind,
       provider: String(hit.id).startsWith("cf:") ? "curseforge" : (hit.provider || S.discoverProvider),
-      profile: target?.id || S.discoverProfile || S.boot?.activeProfile || null,
+      profile: target?.id || null,
     });
     toast(t("toast.modInstalled", { count: (outcome?.installed || []).length }));
     loadMods();
@@ -1779,8 +1791,10 @@ async function installProject(hit, profileId = "") {
 function compatibleProfiles(kind) {
   if (kind === "modpack") return [];
   if (kind !== "mod") return S.profiles || [];
+  // Mods cannot load in a vanilla instance; the installer re-resolves the
+  // build for whichever loader the chosen instance actually runs.
   const version = S.discoverVersion || baseOf(S.selected);
-  return (S.profiles || []).filter((p) => p.loader && baseOf(p.versionId) === baseOf(version));
+  return (S.profiles || []).filter((p) => p.loader && p.loader !== "vanilla" && baseOf(p.versionId) === baseOf(version));
 }
 
 function openInstancePicker(hit) {
@@ -2220,7 +2234,7 @@ async function openProject(id, kindHint, targetProfile = "") {
 
     const versions = (detail.versions || []).slice(0, 12);
     const versionsHtml = versions.length
-      ? versions.map((v) => `<div class="pd-version"><div><b>${esc(v.number || v.name)}</b><small>${esc((v.gameVersions || []).slice(0, 4).join(", "))} · ${esc((v.loaders || []).join(", "))}</small></div><span>${esc(v.file || "")}</span><span>${i18n.date(v.published)}</span><span>${i18n.bytes(v.size || 0)}</span><button class="btn btn-soft btn-sm" data-version-install="${esc(v.id)}" data-version-loader="${esc((v.loaders || [])[0] || "")}" data-version-kind="${esc(kind)}">${ico("i-download")}<span>${esc(t("common.install"))}</span></button></div>`).join("")
+      ? versions.map((v) => `<div class="pd-version"><div><b>${esc(v.number || v.name)}</b><small>${esc((v.gameVersions || []).slice(0, 4).join(", "))} · ${esc((v.loaders || []).join(", "))}</small></div><span>${esc(v.file || "")}</span><span>${i18n.date(v.published)}</span><span>${i18n.bytes(v.size || 0)}</span><button class="btn btn-soft btn-sm" data-version-install="${esc(v.id)}" data-version-game="${esc((v.gameVersions || []).find((g) => /^\d+\.\d+/.test(g)) || (v.gameVersions || [])[0] || "")}" data-version-loader="${esc((v.loaders || [])[0] || "")}" data-version-file="${esc(v.file || "")}" data-version-kind="${esc(kind)}">${ico("i-download")}<span>${esc(t("common.install"))}</span></button></div>`).join("")
       : `<p class="pd-muted">${esc(t("project.noContents"))}</p>`;
 
     const envLabel = (value) => {
@@ -2297,13 +2311,15 @@ async function openProject(id, kindHint, targetProfile = "") {
         }
       });
       $$("[data-version-install]").forEach((btn) => btn.addEventListener("click", async () => {
-        const version = btn.dataset.versionInstall;
-        const versionLoader = btn.dataset.versionLoader || "";
         const versionKind = btn.dataset.versionKind || kind;
-        const loader = versionKind === "mod" ? versionLoader : "";
-        const profile = targetProfile || S.discoverProfile || activeProfile()?.id || "";
-        if (versionKind === "mod" && !profile) {
-          toast(t("discover.needLoader"), "warn");
+        const profileId = targetProfile || S.discoverProfile || activeProfile()?.id || "";
+        const target = profileById(profileId);
+        // The row knows the game version and loader its build was published for;
+        // the instance only decides where the file goes.
+        const version = btn.dataset.versionGame || (target ? baseOf(target.versionId) : S.discoverVersion || baseOf(S.selected));
+        const loader = versionKind === "mod" ? (btn.dataset.versionLoader || target?.loader || "") : "";
+        if (versionKind === "mod" && (!loader || loader === "vanilla")) {
+          toast(t("errors.needFabric"), "err");
           return;
         }
         btn.disabled = true;
@@ -2318,8 +2334,9 @@ async function openProject(id, kindHint, targetProfile = "") {
             version,
             loader,
             kind: versionKind,
+            file: btn.dataset.versionFile || null,
             provider: isCurse ? "curseforge" : (hit?.provider || "modrinth"),
-            profile,
+            profile: target?.id || null,
           });
           toast(t("pack.added"), "ok");
           await loadMods();
@@ -2481,9 +2498,12 @@ function renderModHealth() {
 
 async function repairMods() {
   try {
-    const version = S.discoverVersion || baseOf(S.selected);
+    // The mods page lists the active instance, so repair must use its loader too.
+    const profile = activeProfile();
+    const version = profile ? baseOf(profile.versionId) : S.discoverVersion || baseOf(S.selected);
+    const loader = profile?.loader || S.discoverLoader;
     showBar("download", t("discover.repair"), 0);
-    await invoke("mods_repair", { version, loader: S.discoverLoader });
+    await invoke("mods_repair", { version, loader, profile: profile?.id || null });
     await loadMods();
     toast(t("toast.repaired"));
   } catch (err) {
@@ -2789,6 +2809,7 @@ async function openPack(id) {
     ["shader", t("project.shaders")],
     ["datapack", t("project.datapacks")],
   ];
+  const modCapable = Boolean(profile.loader && profile.loader !== "vanilla");
   const kindOf = (item) => item.kind || "mod";
   const iconFor = (item) => S.icons.get(`${id}:${item.file}`) || S.icons.get(`${id}:${item.file.replace(/\.(off|disabled)$/i, "")}`) || "";
   const visibleItems = () => contents.filter((item) => (filter === "all" || kindOf(item) === filter) && (!query || `${item.name} ${item.file}`.toLowerCase().includes(query)));
@@ -3456,8 +3477,12 @@ async function openPack(id) {
     };
     const paintAdd = () => {
       const host = $("#pack-add-results");
-      host.innerHTML = addRows();
-      applyImgFallback(host, "img", artFor);
+      if (addKind === "mod" && !modCapable) {
+        host.innerHTML = `<div class="notice warn"><svg class="ico"><use href="#i-alert"></use></svg><div><p>${esc(t("errors.needFabric"))}</p></div></div>`;
+      } else {
+        host.innerHTML = addRows();
+        applyImgFallback(host, "img", artFor);
+      }
       renderAddPager();
     };
     const renderAddPager = () => {
@@ -3485,6 +3510,13 @@ async function openPack(id) {
     const searchAdd = async (text, resetPage = true) => {
       const q = String(text ?? "").trim();
       if (resetPage) addPage = 1;
+      if (addKind === "mod" && !modCapable) {
+        addResults = [];
+        addLoaded = true;
+        addHasMore = false;
+        paintAdd();
+        return;
+      }
       const token = ++addToken;
       addBusy = true;
       addResults = [];
@@ -3590,6 +3622,10 @@ async function openPack(id) {
     $("#pack-add-results").addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-pack-install]");
       if (!btn) return;
+      if (addKind === "mod" && !modCapable) {
+        toast(t("errors.needFabric"), "err");
+        return;
+      }
       const label = btn.innerHTML;
       btn.disabled = true;
       btn.innerHTML = `${ico("i-refresh")}<span>${esc(t("discover.installing"))}</span>`;
@@ -4820,7 +4856,11 @@ function bindDiscover() {
     const profile = profileById(S.discoverProfile);
     if (profile) {
       S.discoverVersion = baseOf(profile.versionId) || profile.versionId;
-      if (/forge|neoforge|fabric/i.test(profile.loader || "")) S.discoverLoader = /neoforge/i.test(profile.loader) ? "neoforge" : /forge/i.test(profile.loader) ? "forge" : "fabric";
+      const loader = String(profile.loader || "").toLowerCase();
+      if (loader === "neoforge") S.discoverLoader = "neoforge";
+      else if (loader === "forge") S.discoverLoader = "forge";
+      else if (loader === "quilt") S.discoverLoader = "quilt";
+      else if (loader === "fabric") S.discoverLoader = "fabric";
       const versionSelect = $("#discover-version");
       if (versionSelect) versionSelect.value = S.discoverVersion;
       const loaderSelect = $("#discover-loader");

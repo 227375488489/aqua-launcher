@@ -54,15 +54,13 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('Aqua Launcher {0}', github.ref_name) || '' }}
           releaseBody: |
-            Aqua Launcher 0.0.15 Beta - stability, Modrinth access and interface refinements.
+            Aqua Launcher 0.0.16 Beta - mod installation fixes.
 
-            - Modrinth mirror is tried first, with automatic official API fallback
-            - Cached downloads are checked by size and SHA-1 before reuse
-            - Game console stays bounded during long sessions; nonzero exits are marked as errors
-            - Process exit diagnostics are saved to logs/aqua-exits.jsonl
-            - Desktop navigation no longer covers page headings and controls
-            - Appearance settings are easier to use at medium window widths
-            - Sliders, switches and language selection have improved accessible names and states
+            - Forge and NeoForge instances no longer report the loader version as the Minecraft version, so mods install again
+            - Mods are installed only into Fabric, Forge, NeoForge or Quilt instances; vanilla instances show a clear hint
+            - Installing a specific project version now downloads exactly that file
+            - Repair uses the active instance's loader and game version instead of the Discover selection
+            - Modrinth switches to the official API after the mirror fails, removing a dead round trip from every request
             - 12 languages; Windows, macOS (universal) and Linux builds
           releaseDraft: false
           prerelease: ${{ startsWith(github.ref_name, 'v0.') }}
